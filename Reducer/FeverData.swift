@@ -203,6 +203,15 @@ struct Child: Codable, Identifiable, Equatable {
 
     var activeFever: Fever? { fevers.first { $0.endedAt == nil } }
 
+    func feverHistoryByYear(calendar: Calendar) -> [Date: [Fever]] {
+        let past = fevers.filter { $0.endedAt != nil }
+            .map { (fever: $0, start: $0.effectiveStart) }
+            .sorted { $0.start > $1.start }
+        return Dictionary(grouping: past) {
+            calendar.dateInterval(of: .year, for: $0.start)?.start ?? .distantPast
+        }.mapValues { $0.map(\.fever) }
+    }
+
     // A new fever session does not reset a medication's interval or 24-hour limit.
     var doses: [TimedDose] { doses(excluding: nil) }
 

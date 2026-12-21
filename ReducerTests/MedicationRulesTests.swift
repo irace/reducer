@@ -294,3 +294,21 @@ struct FeverStoreTests {
         #expect(edited.entries == [entry])
     }
 }
+
+struct FeverHistoryTests {
+    @Test func completedSessionsUseEffectiveStartAndSortNewestFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let jan1 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let dec31 = jan1.addingTimeInterval(-3600)
+        let reading = FeverEntry(time: dec31, details: .temperature(celsius: 38, method: .ear))
+        let spanning = Fever(startedAt: jan1, endedAt: jan1.addingTimeInterval(600), entries: [reading])
+        let older = Fever(startedAt: dec31.addingTimeInterval(-86400), endedAt: dec31)
+        let recent = Fever(startedAt: jan1.addingTimeInterval(86400), endedAt: jan1.addingTimeInterval(90000))
+        let child = Child(name: "A", weight: Weight(value: 35, unit: .pounds),
+                          fevers: [older, recent, Fever(), spanning])
+        let history = child.feverHistoryByYear(calendar: calendar)
+        let previousYear = try #require(calendar.dateInterval(of: .year, for: dec31)?.start)
+        #expect(history == [jan1: [recent], previousYear: [spanning, older]])
+    }
+}

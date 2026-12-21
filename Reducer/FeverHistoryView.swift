@@ -55,9 +55,7 @@ struct HistorySheet: View {
     }
 
     private func history(for child: Child) -> some View {
-        let past = child.fevers.filter { $0.endedAt != nil }.map { (fever: $0, start: $0.effectiveStart) }
-            .sorted { $0.start > $1.start }
-        let years = Dictionary(grouping: past) { calendar.dateInterval(of: .year, for: $0.start)?.start ?? .distantPast }
+        let years = child.feverHistoryByYear(calendar: calendar)
 
         return List {
             if let active = child.activeFever {
@@ -67,8 +65,8 @@ struct HistorySheet: View {
             }
             ForEach(years.keys.sorted(by: >), id: \.self) { year in
                 Section {
-                    ForEach(years[year] ?? [], id: \.fever.id) { session in
-                        sessionLink(session.fever, child: child)
+                    ForEach(years[year] ?? []) { fever in
+                        sessionLink(fever, child: child)
                     }
                 } header: {
                     Text(year, format: .dateTime.year())
@@ -96,7 +94,7 @@ struct HistorySheet: View {
     }
 }
 
-private struct FeverHistoryRow: View {
+struct FeverHistoryRow: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -143,7 +141,7 @@ private struct FeverHistoryRow: View {
     }
 }
 
-private struct FeverDetailView: View {
+struct FeverDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editContext: EntryContext?
     @State private var editingTimes = false

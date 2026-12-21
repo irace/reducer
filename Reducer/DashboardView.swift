@@ -10,6 +10,7 @@ struct EntryContext: Identifiable {
 }
 
 struct DashboardView: View {
+    @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var routes = AppRoutes.shared
@@ -29,6 +30,7 @@ struct DashboardView: View {
 
     private enum Sheet: Identifiable {
         case settings
+        case feverDetail(Child.ID, Fever.ID)
         case feverTimes(Child.ID, Fever.ID)
         case entry(EntryContext)
         case chooseChild(LogKind)
@@ -36,6 +38,7 @@ struct DashboardView: View {
         var id: String {
             switch self {
             case .settings: "settings"
+            case .feverDetail(_, let id): "fever-detail-\(id)"
             case .feverTimes(_, let id): "fever-times-\(id)"
             case .entry(let context): "entry-\(context.id)"
             case .chooseChild(let kind): "choose-\(kind.rawValue)"
@@ -270,6 +273,45 @@ struct DashboardView: View {
             }
             .buttonStyle(.plain)
             .feverListRow()
+            pastFevers(child)
+        }
+    }
+
+    @ViewBuilder
+    private func pastFevers(_ child: Child) -> some View {
+        let years = child.feverHistoryByYear(calendar: calendar)
+        if !years.isEmpty {
+            Text("Fever history")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .feverListRow(bottom: 4)
+            ForEach(years.keys.sorted(by: >), id: \.self) { year in
+                Text(year, format: .dateTime.year())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .feverListRow(top: 8, bottom: 8)
+                ForEach(years[year] ?? []) { fever in
+                    Button {
+                        sheet = .feverDetail(child.id, fever.id)
+                    } label: {
+                        HStack {
+                            FeverHistoryRow(fever: fever, unit: store.data.temperatureUnit)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Theme.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .tile(radius: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .feverListRow(bottom: 10)
+                }
+            }
         }
     }
 
@@ -325,6 +367,13 @@ struct DashboardView: View {
         switch sheet {
         case .settings:
             SettingsSheet(store: store, timers: timers, selectedID: $selectedID)
+        case .feverDetail(let childID, let feverID):
+            NavigationStack {
+                FeverDetailView(store: store, childID: childID, feverID: feverID)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { self.sheet = nil } }
+                    }
+            }
         case .feverTimes(let childID, let feverID):
             if let fever = store.child(childID)?.fevers.first(where: { $0.id == feverID }) {
                 FeverTimesSheet(store: store, childID: childID, fever: fever)
