@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>me.irace.reducer.child</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>reducer</string>
+			</array>
+		</dict>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>thermometer.medium</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Log temperature</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>temperature</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>pills</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Log medicine</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>medicine</string>
+		</dict>
+	</array>
+</dict>
+</plist>
