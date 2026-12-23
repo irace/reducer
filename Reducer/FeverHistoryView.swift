@@ -1,85 +1,33 @@
 import SwiftUI
 
-struct HistorySheet: View {
+struct FeverHistorySections: View {
     @Environment(\.calendar) private var calendar
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [Fever.ID] = []
-    @State private var deletedFevers: [Fever] = []
-
     let store: FeverStore
-    let childID: Child.ID
+    let child: Child
+    @Binding var deletedFevers: [Fever]
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if let child = store.child(childID), !child.fevers.isEmpty {
-                    history(for: child)
-                } else {
-                    ContentUnavailableView {
-                        Label("No fever sessions yet", systemImage: "clock.arrow.circlepath")
-                    } description: {
-                        Text("Fever sessions will appear here after you start one.")
-                    }
-                }
-            }
-            .navigationTitle("Fever history")
-            .navigationSubtitle(store.child(childID)?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Fever.ID.self) { feverID in
-                FeverDetailView(store: store, childID: childID, feverID: feverID)
-            }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if path.isEmpty, let deleted = deletedFevers.last {
-                HStack {
-                    Text("Fever deleted")
-                    Spacer()
-                    Button("Undo") {
-                        if store.restoreFever(deleted, of: childID) { deletedFevers.removeLast() }
-                    }
-                    .fontWeight(.semibold)
-                    .frame(minHeight: 44)
-                }
-                .font(.subheadline)
-                .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 16)
-                .tile(radius: 14)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-            }
-        }
-        .storeErrors(store, enabled: path.isEmpty)
-    }
-
-    private func history(for child: Child) -> some View {
         let years = child.feverHistoryByYear(calendar: calendar)
-
-        return List {
+        Section("Fever history") {
             if let active = child.activeFever {
-                Section("In progress") {
-                    sessionLink(active, child: child)
-                }
+                sessionLink(active)
+            } else if years.isEmpty {
+                Text("No fever sessions yet").foregroundStyle(.secondary)
             }
             ForEach(years.keys.sorted(by: >), id: \.self) { year in
-                Section {
-                    ForEach(years[year] ?? []) { fever in
-                        sessionLink(fever, child: child)
-                    }
-                } header: {
-                    Text(year, format: .dateTime.year())
+                Text(year, format: .dateTime.year())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(years[year] ?? []) { fever in
+                    sessionLink(fever)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.canvas.ignoresSafeArea())
     }
 
-    private func sessionLink(_ fever: Fever, child: Child) -> some View {
-        NavigationLink(value: fever.id) {
+    private func sessionLink(_ fever: Fever) -> some View {
+        NavigationLink(value: SettingsRoute.fever(child.id, fever.id)) {
             FeverHistoryRow(fever: fever, unit: store.data.temperatureUnit)
         }
         .listRowBackground(Theme.surface)
@@ -126,6 +74,8 @@ struct FeverHistoryRow: View {
                     let duration = fever.durationText(at: end)
                     Label(duration, systemImage: "clock")
                         .accessibilityLabel("Duration \(duration)")
+                } else {
+                    Label("In progress", systemImage: "clock")
                 }
                 if let peak = summary.peak {
                     Label("Peak \(unit.formattedReading(celsius: peak.celsius))", systemImage: "thermometer.medium")

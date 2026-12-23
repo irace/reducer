@@ -188,9 +188,14 @@ struct FeverSummaryTests {
 }
 
 struct StaggerSettingsTests {
-    @Test func migratesAnActiveLegacyOptInAndPersistsTheGlobalChoice() throws {
+    @Test func staggerDefaultsOn() {
+        #expect(ReducerData().stagger)
+    }
+
+    @Test(arguments: [true, false])
+    func migratesActiveLegacyPreferenceAndPersistsTheGlobalChoice(enabled: Bool) throws {
         let child = Child(name: "A", birthday: nil, weight: Weight(value: 35, unit: .pounds),
-                          fevers: [Fever(stagger: true)])
+                          fevers: [Fever(stagger: enabled)])
         let data = ReducerData(children: [child])
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -198,7 +203,7 @@ struct StaggerSettingsTests {
         legacy.removeValue(forKey: "stagger")
 
         let migrated = try decoder.decode(ReducerData.self, from: JSONSerialization.data(withJSONObject: legacy))
-        #expect(migrated.stagger)
+        #expect(migrated.stagger == enabled)
         var disabled = migrated
         disabled.stagger = false
         let restored = try decoder.decode(ReducerData.self, from: encoder.encode(disabled))

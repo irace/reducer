@@ -18,7 +18,14 @@ private func positiveNumber(_ text: String) -> Double? {
     return value
 }
 
-struct ProfileSheet: View {
+enum SettingsRoute: Hashable {
+    case child(Child.ID)
+    case fever(Child.ID, Fever.ID)
+}
+
+private struct ProfileForm: View {
+    @State private var deletedFevers: [Fever] = []
+    let isCurrent: Bool
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingNumber: Bool
     @State private var name: String
@@ -31,8 +38,9 @@ struct ProfileSheet: View {
     @State private var child: Child?
     let onSave: (Child.ID) -> Void
 
-    init(store: FeverStore, child: Child?, onSave: @escaping (Child.ID) -> Void) {
+    init(store: FeverStore, child: Child?, isCurrent: Bool = true, onSave: @escaping (Child.ID) -> Void) {
         self.store = store
+        self.isCurrent = isCurrent
         _child = State(initialValue: child)
         self.onSave = onSave
         _name = State(initialValue: child?.name ?? "")
@@ -45,50 +53,72 @@ struct ProfileSheet: View {
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Child") {
-                    TextField("Name", text: $name)
-                        .textContentType(.givenName)
-                    Toggle("Add date of birth", isOn: $hasBirthday)
-                        .tint(.blue)
-                    if hasBirthday {
-                        DatePicker("Date of birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
-                    }
-                }
-                Section {
-                    Picker("Weight unit", selection: $unit) {
-                        ForEach(WeightUnit.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: unit) { _, _ in weight = "" }
-                    TextField("Weight (\(unit.rawValue))", text: $weight)
-                        .keyboardType(.decimalPad)
-                        .focused($editingNumber)
-                } header: {
-                    Text("Current weight")
-                } footer: {
-                    if child == nil, store.data.familyZone != nil {
-                        Text("This child and future entries will sync with everyone in the family log.")
-                    }
-                    Text("Reducer uses weight and date of birth to check the children’s medicine labels.")
+        Form {
+            Section("Child") {
+                TextField("Name", text: $name)
+                    .textContentType(.givenName)
+                Toggle("Add date of birth", isOn: $hasBirthday)
+                    .tint(.blue)
+                if hasBirthday {
+                    DatePicker("Date of birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
                 }
             }
-            .navigationTitle(child == nil ? "Add a child" : "Edit child")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(cleanName.isEmpty || positiveNumber(weight) == nil)
+            Section {
+                Picker("Weight unit", selection: $unit) {
+                    ForEach(WeightUnit.allCases) { Text($0.rawValue).tag($0) }
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { editingNumber = false }
+                .pickerStyle(.segmented)
+                .onChange(of: unit) { _, _ in weight = "" }
+                TextField("Weight (\(unit.rawValue))", text: $weight)
+                    .keyboardType(.decimalPad)
+                    .focused($editingNumber)
+            } header: {
+                Text("Current weight")
+            } footer: {
+                if child == nil, store.data.familyZone != nil {
+                    Text("This child and future entries will sync with everyone in the family log.")
                 }
+                Text("Reducer uses weight and date of birth to check the children’s medicine labels.")
+            }
+            if let id = child?.id, let current = store.child(id) {
+                FeverHistorySections(store: store, child: current, deletedFevers: $deletedFevers)
             }
         }
-        .storeErrors(store)
+        .navigationTitle(child?.name ?? "Add a child")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if child == nil {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save", action: save)
+                    .disabled(cleanName.isEmpty || positiveNumber(weight) == nil)
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editingNumber = false }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let id = child?.id, let deleted = deletedFevers.last {
+                HStack {
+                    Text("Fever deleted")
+                    Spacer()
+                    Button("Undo") {
+                        if store.restoreFever(deleted, of: id) { deletedFevers.removeLast() }
+                    }
+                    .fontWeight(.semibold)
+                    .frame(minHeight: 44)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 16)
+                .tile(radius: 14)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+        }
+        .storeErrors(store, enabled: isCurrent)
     }
 
     private func save() {
@@ -394,7 +424,7 @@ struct SettingsSheet: View {
     @Environment(\.openURL) private var openURL
     @State private var requesting = false
     @State private var addingChild = false
-    @State private var path: [Child.ID] = []
+    @State private var path: [SettingsRoute] = []
 
     let store: FeverStore
     let timers: SystemTimers
@@ -405,7 +435,7 @@ struct SettingsSheet: View {
             Form {
                 Section("Children") {
                     ForEach(store.data.children) { child in
-                        NavigationLink(value: child.id) {
+                        NavigationLink(value: SettingsRoute.child(child.id)) {
                             Label(child.name, systemImage: "person.crop.circle")
                             if store.data.familyZone != nil, store.data.cloudLogs[child.id] == nil {
                                 Text("Only on this phone").font(.caption).foregroundStyle(.secondary)
@@ -479,15 +509,24 @@ struct SettingsSheet: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Child.ID.self) { id in
-                ChildSettingsView(store: store, childID: id)
+            .navigationDestination(for: SettingsRoute.self) { route in
+                switch route {
+                case .child(let id):
+                    if let child = store.child(id) {
+                        ProfileForm(store: store, child: child, isCurrent: path.last == route) { _ in }
+                    }
+                case .fever(let childID, let feverID):
+                    FeverDetailView(store: store, childID: childID, feverID: feverID)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
         .sheet(isPresented: $addingChild) {
-            ProfileSheet(store: store, child: nil) { selectedID = $0 }
+            NavigationStack {
+                ProfileForm(store: store, child: nil) { selectedID = $0 }
+            }
         }
         .storeErrors(store, enabled: path.isEmpty && !addingChild)
     }
@@ -502,39 +541,6 @@ struct SettingsSheet: View {
             let granted = await timers.requestAlerts()
             if granted { store.save { $0.notifications = true } }
             requesting = false
-        }
-    }
-}
-
-private struct ChildSettingsView: View {
-    @State private var sheet: ChildPage?
-    let store: FeverStore
-    let childID: Child.ID
-
-    private enum ChildPage: String, Identifiable {
-        case profile, history
-        var id: Self { self }
-    }
-
-    var body: some View {
-        Form {
-            if store.child(childID) != nil {
-                Button("Edit profile", systemImage: "person.crop.circle") { sheet = .profile }
-                Button("Fever history", systemImage: "clock.arrow.circlepath") { sheet = .history }
-            }
-        }
-        .storeErrors(store, enabled: sheet == nil)
-        .navigationTitle(store.child(childID)?.name ?? "Child")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $sheet) { page in
-            switch page {
-            case .profile:
-                if let child = store.child(childID) {
-                    ProfileSheet(store: store, child: child) { _ in }
-                }
-            case .history:
-                HistorySheet(store: store, childID: childID)
-            }
         }
     }
 }

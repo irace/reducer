@@ -231,7 +231,7 @@ struct ReducerData: Codable, Equatable {
         Locale.current.measurementSystem == .us ? .fahrenheit : .celsius
     var notifications = false
     var liveActivities = false
-    var stagger = false
+    var stagger = true
 }
 
 extension ReducerData {
@@ -245,8 +245,11 @@ extension ReducerData {
         temperatureUnit = try values.decode(TemperatureUnit.self, forKey: .temperatureUnit)
         notifications = try values.decode(Bool.self, forKey: .notifications)
         liveActivities = try values.decode(Bool.self, forKey: .liveActivities)
-        stagger = try values.decodeIfPresent(Bool.self, forKey: .stagger)
-            ?? children.contains { $0.activeFever?.stagger == true }
+        if let saved = try values.decodeIfPresent(Bool.self, forKey: .stagger) {
+            stagger = saved
+        } else if children.contains(where: { $0.activeFever != nil }) {
+            stagger = children.contains { $0.activeFever?.stagger == true }
+        }
     }
 }
 
