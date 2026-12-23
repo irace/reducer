@@ -102,3 +102,7 @@ ReducerTests/CloudLogTests.swift first. Propose a platform-appropriate
 design covering consent, private local profiles, offline edits, conflict
 review, stale timers and revocation before uploading any data.
 ```
+
+## License
+
+Reducer is licensed under the [MIT License](LICENSE). Copyright © 2026 Bryan Irace.
