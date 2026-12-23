@@ -238,7 +238,9 @@ extension ReducerData {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         familyZone = try values.decodeIfPresent(FamilyZone.self, forKey: .familyZone)
-        cloudLogs = try values.decodeIfPresent([UUID: CloudLog].self, forKey: .cloudLogs) ?? [:]
+        if familyZone != nil {
+            cloudLogs = try values.decode([UUID: CloudLog].self, forKey: .cloudLogs)
+        }
         children = try values.decode([Child].self, forKey: .children)
         temperatureUnit = try values.decode(TemperatureUnit.self, forKey: .temperatureUnit)
         notifications = try values.decode(Bool.self, forKey: .notifications)
@@ -360,15 +362,14 @@ enum MedicationRules {
 
 extension ReducerData {
     func canJoin(_ zone: FamilyZone) -> Bool {
-        if let familyZone { return familyZone == zone }
-        return cloudLogs.isEmpty
+        familyZone == nil || familyZone == zone
     }
 
     // Only enabling a new owner zone includes existing local children.
     // Joining someone else's zone must never publish this phone's private logs.
     mutating func startFamily(_ zone: FamilyZone) {
         familyZone = zone
-        for child in children { cloudLogs[child.id] = zone.link(child, pending: true) }
+        for child in children { cloudLogs[child.id] = CloudLog(base: child, pendingCreation: true) }
     }
 
     mutating func trackNewChildren(since previous: ReducerData) -> Bool {
@@ -376,7 +377,7 @@ extension ReducerData {
         let existing = Set(previous.children.map(\.id))
         var added = false
         for child in children where !existing.contains(child.id) && cloudLogs[child.id] == nil {
-            cloudLogs[child.id] = zone.link(child, pending: true)
+            cloudLogs[child.id] = CloudLog(base: child, pendingCreation: true)
             added = true
         }
         return added
@@ -385,7 +386,7 @@ extension ReducerData {
     var hasPendingChanges: Bool {
         children.contains { child in
             guard let log = cloudLogs[child.id] else { return false }
-            return log.pendingCreation == true || child != log.base
+            return log.pendingCreation || child != log.base
         }
     }
 }

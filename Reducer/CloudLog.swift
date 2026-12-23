@@ -4,21 +4,15 @@ import Foundation
 struct FamilyZone: Codable, Equatable {
     let account: String
     let owner: String
-
-    func link(_ child: Child, pending: Bool) -> CloudLog {
-        CloudLog(account: account, owner: owner, base: child, checked: .now, pendingCreation: pending)
-    }
 }
 
 /// Persist the last common version atomically with the editable child. A difference
 /// between them is an unsent edit, even after a crash or an offline restart.
 struct CloudLog: Codable, Equatable {
-    let account: String
-    let owner: String
     var base: Child
-    var checked: Date
+    var checked: Date = .now
     // The initial snapshot is durable so an ambiguous upload can be retried.
-    var pendingCreation: Bool?
+    var pendingCreation = false
 }
 
 struct LogConflict: Identifiable {

@@ -12,8 +12,6 @@ One private invitation gives a caregiver access to every child in the family log
 
 One phone connects to one family log at a time. The owner can stop sharing while keeping private iCloud sync, or remove the entire family log from iCloud. A participant can leave. Downloaded copies stay on the phones. Changing Apple Accounts does not erase local files. Changes to Apple Family Sharing have no effect on access.
 
-Existing individual shares from the earlier prototype stay separate. Sync them first. Disconnect them explicitly in Settings before enabling or joining a family log. Disconnecting an owned individual log deletes its iCloud zone and ends access for its participants. The phone keeps the local copy. Send a new family invitation after enabling the family log.
-
 ## Developer setup and two-device check
 
 - Sign in to Xcode for the Reducer team. In Signing & Capabilities, verify Push Notifications and [iCloud with CloudKit](https://developer.apple.com/documentation/xcode/configuring-icloud-services/) on the main app. Register or select `iCloud.me.irace.reducer` for `me.irace.reducer` and refresh the automatic profile. The Live Activity extension needs no CloudKit access.

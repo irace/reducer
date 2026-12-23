@@ -25,7 +25,8 @@ struct CloudLogTests {
         local.fevers[0].entries.removeAll()
         #expect(store.save {
             $0.children = [local]
-            $0.cloudLogs[base.id] = CloudLog(account: "account", owner: "owner", base: base, checked: .now)
+            $0.familyZone = FamilyZone(account: "account", owner: "owner")
+            $0.cloudLogs[base.id] = CloudLog(base: base)
         })
         let reopened = FeverStore(file: file)
         #expect(reopened.child(base.id) == local)
@@ -95,7 +96,8 @@ struct CloudLogTests {
         remote.fevers[0].entries.append(added)
         #expect(store.save {
             $0.children = [local]
-            $0.cloudLogs[base.id] = CloudLog(account: "a", owner: "b", base: base, checked: .now)
+            $0.familyZone = FamilyZone(account: "account", owner: "owner")
+            $0.cloudLogs[base.id] = CloudLog(base: base)
         })
         do {
             try await store.cloud.integrate(remote, into: store) { _ in throw Offline() }
@@ -123,7 +125,8 @@ struct CloudLogTests {
         remote.fevers[0].entries = []
         #expect(store.save {
             $0.children = [local]
-            $0.cloudLogs[base.id] = CloudLog(account: "a", owner: "b", base: base, checked: .now)
+            $0.familyZone = FamilyZone(account: "account", owner: "owner")
+            $0.cloudLogs[base.id] = CloudLog(base: base)
         })
         try await store.cloud.integrate(remote, into: store) { _ in Issue.record("Unexpected upload") }
         #expect(store.cloud.conflicts[base.id]?.keepingRemote == remote)
@@ -156,21 +159,16 @@ struct FamilyZoneTests {
             let log = try #require(restored.cloudLogs[profile.id])
             #expect(log.pendingCreation == true)
             #expect(log.base == profile)
-            #expect(log.owner == family.owner)
         }
     }
 
-    @Test func aDeviceCannotMixFamiliesOrSilentlyExpandAnOldShare() {
+    @Test func aDeviceCannotMixFamilies() {
         var data = ReducerData()
         #expect(data.canJoin(family))
         data.familyZone = family
         #expect(data.canJoin(family))
         #expect(!data.canJoin(FamilyZone(account: family.account, owner: "other")))
         #expect(!data.canJoin(FamilyZone(account: "other", owner: family.owner)))
-        data.familyZone = nil
-        let first = child
-        data.cloudLogs[first.id] = CloudLog(account: family.account, owner: family.owner, base: first, checked: .now)
-        #expect(!data.canJoin(family))
     }
 
     @Test @MainActor func joiningImportsOnlySharedProfilesAndLeavingKeepsCopies() async throws {
@@ -210,6 +208,6 @@ struct FamilyZoneTests {
         #expect(added)
         #expect(data.cloudLogs[local.id] == nil)
         #expect(data.cloudLogs[new.id]?.pendingCreation == true)
-        #expect(data.cloudLogs[new.id]?.owner == family.owner)
+        #expect(data.familyZone == family)
     }
 }

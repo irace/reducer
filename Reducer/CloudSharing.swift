@@ -8,7 +8,7 @@ struct CloudStatus: View {
     var body: some View {
         if let log = store.data.cloudLogs[child.id] {
             let cloud = store.cloud
-            let pending = log.pendingCreation == true || child != log.base
+            let pending = log.pendingCreation || child != log.base
             let conflict = cloud.conflicts[child.id] != nil
             let issue = cloud.familyIssue ?? cloud.issues[child.id]
             Button {
@@ -16,7 +16,7 @@ struct CloudStatus: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        if log.pendingCreation == true {
+                        if log.pendingCreation {
                             Label("Waiting for first sync", systemImage: "icloud.and.arrow.up")
                         } else {
                             Label("Checked iCloud \(log.checked.formatted(date: .abbreviated, time: .shortened))",
@@ -44,22 +44,14 @@ struct CloudSettings: View {
     let store: FeverStore
     @State private var confirm = false
     @State private var remove = false
-    @State private var legacy: Child?
     @State private var sheet: ShareSheet?
 
     private var cloud: CloudSync { store.cloud }
     private var owner: Bool { store.data.familyZone?.owner == CKCurrentUserDefaultName }
-    private var legacyMode: Bool { store.data.familyZone == nil && !store.data.cloudLogs.isEmpty }
 
     var body: some View {
         Section {
-            if legacyMode {
-                ForEach(store.data.children) { child in
-                    if store.data.cloudLogs[child.id] != nil {
-                        Button("Disconnect \(child.name)", role: .destructive) { legacy = child }
-                    }
-                }
-            } else if store.data.familyZone != nil {
+            if store.data.familyZone != nil {
                 Button(owner ? "Invite or manage caregivers" : "Manage sharing", systemImage: "person.2") {
                     Task { sheet = await cloud.sharing(store) }
                 }
@@ -72,7 +64,7 @@ struct CloudSettings: View {
                     Task { await cloud.restore(store) }
                 }
             }
-            if store.data.familyZone != nil || legacyMode {
+            if store.data.familyZone != nil {
                 Button("Sync now", systemImage: "arrow.clockwise") { Task { await cloud.refresh(store) } }
                 if store.data.hasPendingChanges { Text("Some changes haven’t synced yet.").foregroundStyle(Theme.orange) }
                 if let error = cloud.familyIssue ?? cloud.issues.values.first {
@@ -90,9 +82,7 @@ struct CloudSettings: View {
         } header: {
             Text("Family log")
         } footer: {
-            if legacyMode {
-                Text("Disconnect individual iCloud logs before starting a family log. Local copies stay on this phone.")
-            } else if store.data.familyZone != nil {
+            if store.data.familyZone != nil {
                 Text("Everyone in the family log can add children, edit profiles and change or delete entries. New children sync automatically. Local-only profiles stay private. Updates can be delayed.")
             } else {
                 Text("Enable iCloud to share all current and future children with one invitation. To join another caregiver’s family log, open their invitation. Existing local profiles stay private when joining.")
@@ -111,13 +101,6 @@ struct CloudSettings: View {
             }
         } message: {
             Text("All children stay on this phone and stop syncing. Other phones may retain downloaded copies.")
-        }
-        .confirmationDialog("Disconnect this individual log?", isPresented: Binding(
-            get: { legacy != nil }, set: { if !$0 { legacy = nil } }
-        ), titleVisibility: .visible, presenting: legacy) { child in
-            Button("Disconnect", role: .destructive) { Task { await cloud.disconnect(store, legacyID: child.id) } }
-        } message: { _ in
-            Text("If you own this log, it will be deleted from iCloud for everyone. Otherwise you will leave it. Your local copy stays on this phone.")
         }
         .sheet(item: $sheet, onDismiss: { Task { await cloud.refresh(store) } }) { item in
             CaregiverSheet(item: item, store: store)
