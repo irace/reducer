@@ -1,5 +1,15 @@
 import Foundation
 
+/// One device joins one family zone. CloudKit owns the participant list.
+struct FamilyZone: Codable, Equatable {
+    let account: String
+    let owner: String
+
+    func link(_ child: Child, pending: Bool) -> CloudLog {
+        CloudLog(account: account, owner: owner, base: child, checked: .now, pendingCreation: pending)
+    }
+}
+
 /// Persist the last common version atomically with the editable child. A difference
 /// between them is an unsent edit, even after a crash or an offline restart.
 struct CloudLog: Codable, Equatable {
@@ -7,6 +17,8 @@ struct CloudLog: Codable, Equatable {
     let owner: String
     var base: Child
     var checked: Date
+    // The initial snapshot is durable so an ambiguous upload can be retried.
+    var pendingCreation: Bool?
 }
 
 struct LogConflict: Identifiable {

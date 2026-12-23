@@ -11,7 +11,8 @@ struct ShareSheet: Identifiable {
 @MainActor @Observable
 final class CloudSync {
     static let containerID = "iCloud.me.irace.reducer"
-    private static let prefix = "Child-"
+    static let zoneName = "ReducerFamily"
+    private(set) var familyIssue: String?
     @ObservationIgnored private lazy var container = CKContainer(identifier: Self.containerID)
     @ObservationIgnored private var tail: Task<Void, Never>?
     @ObservationIgnored private var subscriptions = Set<String>()
@@ -21,9 +22,11 @@ final class CloudSync {
     private(set) var pushWarning = false
 
     private enum Problem: LocalizedError {
-        case account, collision, save, missing, invitation
+        case account, collision, save, missing, invitation, linked, exists
         var errorDescription: String? {
             switch self {
+            case .linked: "This phone is already syncing another log. Disconnect it before joining a different family."
+            case .exists: "A family log already exists in iCloud. Choose Restore family log to reconnect."
             case .account: "Sign in to the original iCloud account to sync this log."
             case .collision: "A different copy of this child already exists on this phone. Nothing was replaced."
             case .save: "Couldn’t save the iCloud update on this phone."
@@ -54,12 +57,16 @@ final class CloudSync {
         owner == CKCurrentUserDefaultName ? container.privateCloudDatabase : container.sharedCloudDatabase
     }
 
-    private func zone(_ id: UUID, owner: String = CKCurrentUserDefaultName) -> CKRecordZone.ID {
-        .init(zoneName: Self.prefix + id.uuidString, ownerName: owner)
+    private func zone(_ family: FamilyZone) -> CKRecordZone.ID {
+        .init(zoneName: Self.zoneName, ownerName: family.owner)
     }
 
-    private func root(_ zone: CKRecordZone.ID) -> CKRecord.ID {
-        .init(recordName: "log", zoneID: zone)
+    private func shareID(_ family: FamilyZone) -> CKRecord.ID {
+        .init(recordName: CKRecordNameZoneWideShare, zoneID: zone(family))
+    }
+
+    private func legacyRecord(_ id: UUID, owner: String) -> CKRecord.ID {
+        .init(recordName: "log", zoneID: .init(zoneName: "Child-" + id.uuidString, ownerName: owner))
     }
 
     private func subscribe(_ db: CKDatabase, account: String) async {
@@ -83,7 +90,10 @@ final class CloudSync {
               record["version"] as? Int == 1 else { throw LogMerge.Failure.invalid }
         let child = try JSONDecoder().decode(Child.self, from: Data(contentsOf: url))
         try LogMerge.validate(child)
-        guard record.recordID.zoneID.zoneName == Self.prefix + child.id.uuidString else {
+        let id = record.recordID
+        guard record.recordType == "FeverLog",
+              (id.zoneID.zoneName == Self.zoneName && id.recordName == child.id.uuidString)
+                || id == legacyRecord(child.id, owner: id.zoneID.ownerName) else {
             throw LogMerge.Failure.invalid
         }
         return child
@@ -101,49 +111,62 @@ final class CloudSync {
         _ = try saved.get()
     }
 
-    private func attach(_ child: Child, owner: String, account: String, store: FeverStore,
-                        importing: Bool) throws {
-        if importing, store.child(child.id) != nil { throw Problem.collision }
-        guard store.save({ data in
-            if importing { data.children.append(child) }
-            data.cloudLogs[child.id] = CloudLog(account: account, owner: owner, base: child, checked: .now)
-        }) else { throw Problem.save }
-        issues[child.id] = nil
-    }
-
-    func enable(_ id: UUID, store: FeverStore) async {
+    func enable(_ store: FeverStore) async {
         await serial { [self] in
             do {
-                guard !store.loadFailed, store.data.cloudLogs[id] == nil, let child = store.child(id) else { return }
-                let user = try await account()
-                let db = container.privateCloudDatabase
-                let zoneID = zone(id)
-                _ = try await db.save(CKRecordZone(zoneID: zoneID))
-                let record = CKRecord(recordType: "FeverLog", recordID: root(zoneID))
-                do {
-                    try await upload(child, to: record, in: db)
-                } catch let error as CKError where error.code == .serverRecordChanged {
-                    // A previous enable may have uploaded successfully before the local write failed.
-                    let existing = try read(await db.record(for: record.recordID))
-                    guard existing == child else { throw Problem.collision }
+                guard !store.loadFailed, store.data.familyZone == nil, store.data.cloudLogs.isEmpty else { return }
+                let family = FamilyZone(account: try await account(), owner: CKCurrentUserDefaultName)
+                let db = database(family.owner)
+                let zoneID = zone(family)
+                // Never publish this phone’s history into an existing share on reinstall.
+                guard try await !db.allRecordZones().contains(where: { $0.zoneID == zoneID }) else {
+                    throw Problem.exists
                 }
-                try attach(child, owner: zoneID.ownerName, account: user, store: store, importing: false)
-                await subscribe(db, account: user)
-                if store.child(id) != child { try await reconcile(id, store: store) }
+                _ = try await db.save(CKRecordZone(zoneID: zoneID))
+                guard store.save({ $0.startFamily(family) }) else { throw Problem.save }
             } catch { store.errorMessage = error.localizedDescription }
+        }
+        await refresh(store)
+    }
+
+    // Enumerate the full small zone on every refresh so new children appear even
+    // after a missed push. Fetch assets separately so one failed child can retry.
+    private func children(in family: FamilyZone) async throws -> Set<UUID> {
+        let db = database(family.owner)
+        var ids = Set<UUID>()
+        var token: CKServerChangeToken?
+        while true {
+            let page = try await db.recordZoneChanges(inZoneWith: zone(family), since: token, desiredKeys: [])
+            for (_, change) in page.modificationResultsByID {
+                let record = try change.get().record
+                if record.recordType == "FeverLog", let id = UUID(uuidString: record.recordID.recordName) {
+                    ids.insert(id)
+                }
+            }
+            for deletion in page.deletions {
+                if let id = UUID(uuidString: deletion.recordID.recordName) { ids.remove(id) }
+            }
+            if !page.moreComing { return ids }
+            token = page.changeToken
         }
     }
 
     func refresh(_ store: FeverStore) async {
-        guard !store.loadFailed, !store.data.cloudLogs.isEmpty else { return }
+        guard !store.loadFailed, store.data.familyZone != nil || !store.data.cloudLogs.isEmpty else { return }
         await serial { [self] in
             do {
                 let user = try await account()
                 pushWarning = false
-                for (id, log) in store.data.cloudLogs {
-                    guard log.account == user else { issues[id] = Problem.account.localizedDescription; continue }
-                    await subscribe(database(log.owner), account: user)
+                var ids = Set(store.data.cloudLogs.keys)
+                if let family = store.data.familyZone {
+                    guard family.account == user else { throw Problem.account }
+                    await subscribe(database(family.owner), account: user)
+                    ids.formUnion(try await children(in: family))
+                }
+                familyIssue = nil
+                for id in ids {
                     do {
+                        if let log = store.data.cloudLogs[id], log.account != user { throw Problem.account }
                         for attempt in 0...2 {
                             do {
                                 try await reconcile(id, store: store)
@@ -158,16 +181,49 @@ final class CloudSync {
                     } catch { issues[id] = error.localizedDescription }
                 }
             } catch {
-                for id in store.data.cloudLogs.keys { issues[id] = error.localizedDescription }
+                familyIssue = error.localizedDescription
             }
         }
     }
 
+    func importChild(_ remote: Child, family: FamilyZone, store: FeverStore) throws {
+        guard store.data.familyZone == family, store.data.cloudLogs[remote.id] == nil else { throw Problem.linked }
+        let existing = store.child(remote.id)
+        guard existing == nil || existing == remote else { throw Problem.collision }
+        guard store.save({ data in
+            if existing == nil { data.children.append(remote) }
+            data.cloudLogs[remote.id] = family.link(remote, pending: false)
+        }) else { throw Problem.save }
+    }
+
     private func reconcile(_ id: UUID, store: FeverStore) async throws {
-        guard let log = store.data.cloudLogs[id] else { return }
-        let db = database(log.owner)
-        let record = try await db.record(for: root(zone(id, owner: log.owner)))
-        try await integrate(read(record), into: store) { child in
+        let log = store.data.cloudLogs[id]
+        let recordID: CKRecord.ID
+        if let family = store.data.familyZone {
+            recordID = CKRecord.ID(recordName: id.uuidString, zoneID: zone(family))
+        } else if let log {
+            recordID = legacyRecord(id, owner: log.owner)
+        } else { throw Problem.missing }
+        let db = database(recordID.zoneID.ownerName)
+        let record: CKRecord
+        do {
+            record = try await db.record(for: recordID)
+        } catch let error as CKError where error.code == .unknownItem && log?.pendingCreation == true {
+            guard let child = store.child(id) else { throw Problem.missing }
+            try await upload(child, to: CKRecord(recordType: "FeverLog", recordID: recordID), in: db)
+            guard store.save({ data in
+                data.cloudLogs[id]?.base = child
+                data.cloudLogs[id]?.checked = .now
+                data.cloudLogs[id]?.pendingCreation = false
+            }) else { throw Problem.save }
+            return
+        }
+        let remote = try read(record)
+        if log == nil, let family = store.data.familyZone {
+            try importChild(remote, family: family, store: store)
+            return
+        }
+        try await integrate(remote, into: store) { child in
             try await upload(child, to: record, in: db)
         }
     }
@@ -199,6 +255,7 @@ final class CloudSync {
                   data.children[index] = child
                   data.cloudLogs[child.id]?.base = base
                   data.cloudLogs[child.id]?.checked = .now
+                  data.cloudLogs[child.id]?.pendingCreation = false
               }) else { throw Problem.save }
     }
 
@@ -215,54 +272,76 @@ final class CloudSync {
         } catch { store.errorMessage = error.localizedDescription }
     }
 
-    func sharing(_ id: UUID, store: FeverStore) async -> ShareSheet? {
+    func sharing(_ store: FeverStore) async -> ShareSheet? {
         var sheet: ShareSheet?
         await serial { [self] in
             do {
-                guard let log = store.data.cloudLogs[id], try await account() == log.account else { throw Problem.account }
-                let db = database(log.owner)
-                let record = try await db.record(for: root(zone(id, owner: log.owner)))
-                let share: CKShare
-                if let ref = record.share {
-                    guard let existing = try await db.record(for: ref.recordID) as? CKShare else { throw Problem.missing }
-                    share = existing
-                } else {
-                    guard log.owner == CKCurrentUserDefaultName else { throw Problem.missing }
-                    let new = CKShare(rootRecord: record)
-                    new.publicPermission = .none
-                    new[CKShare.SystemFieldKey.title] = "Reducer fever log"
-                    let saved = try await db.modifyRecords(saving: [record, new], deleting: [], atomically: true)
-                    guard let result = saved.saveResults[new.recordID], let created = try result.get() as? CKShare else {
-                        throw Problem.save
-                    }
-                    share = created
+                guard let family = store.data.familyZone, try await account() == family.account else { throw Problem.account }
+                let db = database(family.owner)
+                let record: CKRecord
+                do {
+                    record = try await db.record(for: shareID(family))
+                } catch let error as CKError where error.code == .unknownItem && family.owner == CKCurrentUserDefaultName {
+                    let share = CKShare(recordZoneID: zone(family))
+                    share.publicPermission = .none
+                    share[CKShare.SystemFieldKey.title] = "Reducer family log"
+                    record = try await db.save(share)
                 }
+                guard let share = record as? CKShare else { throw Problem.missing }
                 sheet = ShareSheet(share: share, container: container)
             } catch { store.errorMessage = error.localizedDescription }
         }
         return sheet
     }
 
-    func disconnect(_ id: UUID, store: FeverStore) async {
+    private func detach(_ store: FeverStore, legacyID: UUID? = nil) {
+        guard store.save({ data in
+            if let legacyID { data.cloudLogs[legacyID] = nil }
+            else { data.familyZone = nil; data.cloudLogs = [:] }
+        }) else { return }
+        if let legacyID {
+            conflicts[legacyID] = nil
+            issues[legacyID] = nil
+        } else {
+            conflicts = [:]
+            issues = [:]
+        }
+        familyIssue = nil
+    }
+
+    func stoppedSharing(_ store: FeverStore) async {
+        // The owner keeps syncing privately after ending a share in Apple's UI.
+        guard let family = store.data.familyZone, family.owner != CKCurrentUserDefaultName else { return }
+        await serial { [self] in
+            if store.data.familyZone == family { detach(store) }
+        }
+    }
+
+    func disconnect(_ store: FeverStore, legacyID: UUID? = nil) async {
         await serial { [self] in
             do {
-                guard let log = store.data.cloudLogs[id], try await account() == log.account else { throw Problem.account }
-                let db = database(log.owner)
-                let zoneID = zone(id, owner: log.owner)
+                let user = try await account()
+                let zoneID: CKRecordZone.ID
+                if let family = store.data.familyZone, family.account == user, legacyID == nil {
+                    zoneID = zone(family)
+                } else if let legacyID, store.data.familyZone == nil,
+                          let log = store.data.cloudLogs[legacyID], log.account == user {
+                    zoneID = legacyRecord(legacyID, owner: log.owner).zoneID
+                } else { throw Problem.account }
+                let db = database(zoneID.ownerName)
                 do {
-                    if log.owner == CKCurrentUserDefaultName {
+                    if zoneID.ownerName == CKCurrentUserDefaultName {
                         try await db.deleteRecordZone(withID: zoneID)
-                    } else {
-                        let record = try await db.record(for: root(zoneID))
+                    } else if let legacyID {
+                        let record = try await db.record(for: legacyRecord(legacyID, owner: zoneID.ownerName))
                         if let ref = record.share { try await db.deleteRecord(withID: ref.recordID) }
+                    } else {
+                        try await db.deleteRecord(withID: .init(recordName: CKRecordNameZoneWideShare, zoneID: zoneID))
                     }
                 } catch let error as CKError where [.zoneNotFound, .userDeletedZone, .unknownItem].contains(error.code) {
                     // Already removed by another device.
                 }
-                if store.save({ $0.cloudLogs[id] = nil }) {
-                    conflicts[id] = nil
-                    issues[id] = nil
-                }
+                detach(store, legacyID: legacyID)
             } catch { store.errorMessage = error.localizedDescription }
         }
     }
@@ -272,28 +351,27 @@ final class CloudSync {
         await serial { [self] in
             do {
                 let user = try await account()
-                var zones: [CKRecordZone.ID] = []
+                let family: FamilyZone
                 if let invitation {
+                    family = FamilyZone(account: user, owner: invitation.share.recordID.zoneID.ownerName)
                     guard invitation.containerIdentifier == Self.containerID,
                           invitation.participantPermission == .readWrite,
-                          let rootID = invitation.hierarchicalRootRecordID, rootID == root(rootID.zoneID),
-                          rootID.zoneID.zoneName.hasPrefix(Self.prefix) else { throw Problem.invitation }
-                    if invitation.participantStatus != .accepted { _ = try await container.accept(invitation) }
-                    zones = [rootID.zoneID]
+                          invitation.share.recordID == shareID(family) else { throw Problem.invitation }
                 } else {
+                    var zones: [CKRecordZone.ID] = []
                     for db in [container.privateCloudDatabase, container.sharedCloudDatabase] {
-                        zones += try await db.allRecordZones().map(\.zoneID).filter { $0.zoneName.hasPrefix(Self.prefix) }
+                        zones += try await db.allRecordZones().map(\.zoneID).filter { $0.zoneName == Self.zoneName }
                     }
+                    guard let zoneID = zones.first else { throw Problem.missing }
+                    guard zones.count == 1 else {
+                        store.errorMessage = "Multiple family logs found. Open the invitation for the one you want."
+                        return
+                    }
+                    family = FamilyZone(account: user, owner: zoneID.ownerName)
                 }
-                if zones.isEmpty { store.errorMessage = "No Reducer logs found in iCloud." }
-                for zoneID in zones {
-                    do {
-                        let db = database(zoneID.ownerName)
-                        let child = try read(await db.record(for: root(zoneID)))
-                        if let log = store.data.cloudLogs[child.id], log.owner == zoneID.ownerName, log.account == user { continue }
-                        try attach(child, owner: zoneID.ownerName, account: user, store: store, importing: true)
-                    } catch { store.errorMessage = error.localizedDescription }
-                }
+                guard store.data.canJoin(family) else { throw Problem.linked }
+                if let invitation, invitation.participantStatus != .accepted { _ = try await container.accept(invitation) }
+                guard store.save({ $0.familyZone = family }) else { throw Problem.save }
             } catch { store.errorMessage = error.localizedDescription }
         }
         await refresh(store)

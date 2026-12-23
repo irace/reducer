@@ -53,7 +53,7 @@ final class ReducerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 Self.timers.synchronize(Self.store.data)
                 completionHandler(.newData)
             } else {
-                completionHandler(Self.store.cloud.issues.isEmpty ? .noData : .failed)
+                completionHandler(Self.store.cloud.issues.isEmpty && Self.store.cloud.familyIssue == nil ? .noData : .failed)
             }
         }
     }

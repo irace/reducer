@@ -1,29 +1,31 @@
-# Sharing a child’s log through iCloud
+# One family log through iCloud
 
-Reducer uses opt-in CloudKit sharing. Everyone can continue using the app locally without an account in Reducer. Enabling iCloud for one child does not upload any other child. A TestFlight invitation installs the app. A separate private invitation grants access to the log.
+One private invitation gives a caregiver access to every child in the family log. Either caregiver can add a child and both phones receive future entries. Reducer keeps no family roster. CloudKit tracks access. TestFlight distributes the app separately.
 
 ## Caregiver setup
 
-1. On the original phone, open **Settings → child’s name → Enable iCloud** and confirm the upload. This includes the name, birthday, weight, fever sessions, temperatures and doses.
-2. Choose **Invite or manage caregivers** and send the system invitation. Only invited people have access. They can edit and delete entries.
-3. After installing Reducer, open the invitation on the second phone and accept it. There is no need to create the same child manually. Make sure the latest entry appears on both phones. Repeat for each child to share.
-4. Tap the iCloud status to refresh. The timestamp records a check against iCloud. Another caregiver may still have offline edits. Confirm the last dose with them if uncertain. Review conflicts under the child in Settings.
-5. On a new device signed into the same iCloud account, choose **Settings → Restore iCloud logs**. Restore adds missing logs and refreshes linked ones. It never matches names. If the same ID already exists as a disconnected local log, restore refuses to overwrite it.
+1. On the original phone, open **Settings → Family log → Enable family log**. Confirm the upload of all existing children, including names, birthdays, weights, fever sessions, temperatures and doses. Leave this off to keep using Reducer locally.
+2. Choose **Invite or manage caregivers** and send one invitation. Anyone invited can edit every child’s profile and change or delete entries.
+3. On the other phone, install Reducer, open the invitation and accept. There is no need to create profiles first. Confirm that the latest entries appear on both phones. Profiles already local to the joining phone stay private and are marked **Only on this phone**. Children added after joining sync automatically.
+4. Tap the iCloud status or choose **Sync now** in Settings to refresh. The timestamp records a check against iCloud. Another caregiver may still have offline edits. Confirm the last dose with them if uncertain. Review conflicting edits in the Family log section.
+5. On a new phone using the same Apple Account, choose **Restore family log**. Restore checks both private and shared databases. It never matches names or overwrites a different local copy with the same ID.
 
-The owner can manage participants or remove the log from iCloud. A participant can leave. Downloaded copies stay on the phones. Signing out or changing Apple Accounts does not erase the local file. Changes to Apple Family Sharing have no effect on access.
+One phone connects to one family log at a time. The owner can stop sharing while keeping private iCloud sync, or remove the entire family log from iCloud. A participant can leave. Downloaded copies stay on the phones. Changing Apple Accounts does not erase local files. Changes to Apple Family Sharing have no effect on access.
+
+Existing individual shares from the earlier prototype stay separate. Sync them first. Disconnect them explicitly in Settings before enabling or joining a family log. Disconnecting an owned individual log deletes its iCloud zone and ends access for its participants. The phone keeps the local copy. Send a new family invitation after enabling the family log.
 
 ## Developer setup and two-device check
 
 - Sign in to Xcode for the Reducer team. In Signing & Capabilities, verify Push Notifications and [iCloud with CloudKit](https://developer.apple.com/documentation/xcode/configuring-icloud-services/) on the main app. Register or select `iCloud.me.irace.reducer` for `me.irace.reducer` and refresh the automatic profile. The Live Activity extension needs no CloudKit access.
 - Use a development build and a synthetic child to create the development schema. Confirm the `FeverLog` record type has `version` (Int64, currently 1) and `snapshot` (Asset). The app fetches by record ID and needs no custom query indexes. Verify share creation too.
 - [Deploy the schema to production](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) before testing through TestFlight. Development and production data are separate. Use the same environment on both devices. Review App Review and privacy disclosures below before distribution.
-- Use different Apple Accounts. Check cold and warm invitation launches, resending a link, an existing unrelated local child, and a fresh install restoring the owner’s logs. Check that public link access is unavailable.
+- Use different Apple Accounts. Check cold and warm invitation launches, resending a link, an existing unrelated local child, and a fresh install restoring the owner’s logs. Check that public link access is unavailable. Start with two children, then add another child offline on each phone. Refresh after reconnecting and confirm all four appear once on both phones with no additional invitations. Verify the unrelated local profile never appears on the owner’s phone.
 - Log a temperature and dose in opposite directions. Check the dashboard, alerts and Live Activities. Test missed pushes by reopening the app. Edit offline on both devices, restart and refresh. Confirm independent additions survive once and competing edits require review. Try editing during a delete confirmation.
 - Revoke access, verify subsequent updates no longer cross devices, and confirm the local copy remains. Check switching Apple Accounts never uploads a linked log under a different account.
 
 ## Implementation and limits
 
-[CloudSync](../Reducer/CloudSync.swift) stores one root record per child in a dedicated custom zone. The owner uses the private database. Caregivers use the shared database through a private CKShare. A versioned JSON asset holds one child. This keeps the schema small at the cost of transferring that child’s complete history on refresh. Display units, stagger, notifications and Live Activities stay local.
+[CloudSync](../Reducer/CloudSync.swift) stores one record per child in a single custom zone named `ReducerFamily`. A [zone-wide CKShare](https://developer.apple.com/documentation/cloudkit/ckshare/init%28recordzoneid%3A%29) covers all records in that zone. The owner writes to the private database and other caregivers write to the shared database. Refresh enumerates zone changes from the beginning to discover new child IDs, then fetches each record independently. A versioned JSON asset holds one child. This keeps the schema small at the cost of transferring that child’s complete history on refresh. Display units, stagger, notifications and Live Activities stay local.
 
 [FeverStore](../Reducer/FeverStore.swift) atomically saves the editable data and last common version together in the existing protected, backup-excluded JSON file. Old files default to local-only. [LogMerge](../Reducer/CloudLog.swift) compares IDs against that version, combines independent edits and respects deletions. CloudKit change tags protect against concurrent writes. Conflicting edits require a choice between two merged histories. Two independently created active sessions require ending one before retrying. Similar doses with different IDs remain separate.
 

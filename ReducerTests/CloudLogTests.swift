@@ -134,3 +134,82 @@ struct CloudLogTests {
         #expect(store.errorMessage != nil)
     }
 }
+
+struct FamilyZoneTests {
+    private let family = FamilyZone(account: "signed-in", owner: "owner")
+    private var child: Child { Child(name: "Test", weight: Weight(value: 40, unit: .pounds)) }
+
+    @Test func oneOptInCoversExistingAndFutureChildren() throws {
+        let first = child, second = child, third = child
+        var data = ReducerData(children: [first, second])
+        data.startFamily(family)
+        #expect(data.cloudLogs.count == 2)
+        #expect(data.hasPendingChanges)
+        let previous = data
+        data.children.append(third)
+        let added = data.trackNewChildren(since: previous)
+        #expect(added)
+        let restored = try JSONDecoder().decode(ReducerData.self, from: JSONEncoder().encode(data))
+        #expect(restored.familyZone == family)
+        #expect(restored.cloudLogs.count == 3)
+        for profile in restored.children {
+            let log = try #require(restored.cloudLogs[profile.id])
+            #expect(log.pendingCreation == true)
+            #expect(log.base == profile)
+            #expect(log.owner == family.owner)
+        }
+    }
+
+    @Test func aDeviceCannotMixFamiliesOrSilentlyExpandAnOldShare() {
+        var data = ReducerData()
+        #expect(data.canJoin(family))
+        data.familyZone = family
+        #expect(data.canJoin(family))
+        #expect(!data.canJoin(FamilyZone(account: family.account, owner: "other")))
+        #expect(!data.canJoin(FamilyZone(account: "other", owner: family.owner)))
+        data.familyZone = nil
+        let first = child
+        data.cloudLogs[first.id] = CloudLog(account: family.account, owner: family.owner, base: first, checked: .now)
+        #expect(!data.canJoin(family))
+    }
+
+    @Test @MainActor func joiningImportsOnlySharedProfilesAndLeavingKeepsCopies() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "log.json")
+        let store = FeverStore(file: file)
+        let local = child, shared = child, later = child
+        #expect(store.save { $0.children = [local] })
+        #expect(store.save { $0.familyZone = family })
+        try store.cloud.importChild(shared, family: family, store: store)
+        try store.cloud.importChild(later, family: family, store: store)
+        #expect(store.data.cloudLogs[local.id] == nil)
+        #expect(store.data.children == [local, shared, later])
+        #expect(!store.data.hasPendingChanges)
+        var collision = local
+        collision.name = "Different"
+        #expect(throws: (any Error).self) {
+            try store.cloud.importChild(collision, family: family, store: store)
+        }
+        #expect(store.child(local.id) == local)
+        #expect(store.data.cloudLogs[local.id] == nil)
+        await store.cloud.stoppedSharing(store)
+        let reopened = FeverStore(file: file)
+        #expect(reopened.data.familyZone == nil)
+        #expect(reopened.data.cloudLogs.isEmpty)
+        #expect(reopened.data.children == [local, shared, later])
+    }
+
+    @Test func participantAddsChildOfflineWithoutSharingPrivateHistory() throws {
+        let local = child, new = child
+        var data = ReducerData(children: [local])
+        data.familyZone = family
+        let previous = data
+        data.children.append(new)
+        let added = data.trackNewChildren(since: previous)
+        #expect(added)
+        #expect(data.cloudLogs[local.id] == nil)
+        #expect(data.cloudLogs[new.id]?.pendingCreation == true)
+        #expect(data.cloudLogs[new.id]?.owner == family.owner)
+    }
+}

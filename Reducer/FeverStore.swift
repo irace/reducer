@@ -35,6 +35,7 @@ final class FeverStore {
         guard !loadFailed else { return false }
         var updated = data
         update(&updated)
+        let added = updated.trackNewChildren(since: data)
         guard updated != data else { return true }
 
         do {
@@ -50,7 +51,7 @@ final class FeverStore {
                 updated.cloudLogs[child.id] != nil && self.child(child.id) != child
             }
             data = updated
-            if needsUpload { Task { await cloud.refresh(self) } }
+            if added || needsUpload { Task { await cloud.refresh(self) } }
             return true
         } catch {
             errorMessage = "Your change could not be saved. Try again before closing this screen."

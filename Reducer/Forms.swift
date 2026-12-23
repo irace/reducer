@@ -68,6 +68,9 @@ struct ProfileSheet: View {
                 } header: {
                     Text("Current weight")
                 } footer: {
+                    if child == nil, store.data.familyZone != nil {
+                        Text("This child and future entries will sync with everyone in the family log.")
+                    }
                     Text("Reducer uses weight and date of birth to check the children’s medicine labels.")
                 }
             }
@@ -404,19 +407,15 @@ struct SettingsSheet: View {
                     ForEach(store.data.children) { child in
                         NavigationLink(value: child.id) {
                             Label(child.name, systemImage: "person.crop.circle")
+                            if store.data.familyZone != nil, store.data.cloudLogs[child.id] == nil {
+                                Text("Only on this phone").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     Button("Add a child", systemImage: "person.badge.plus") { addingChild = true }
                 }
 
-                Section {
-                    Button("Restore iCloud logs", systemImage: "icloud.and.arrow.down") {
-                        Task { await store.cloud.restore(store) }
-                    }
-                    .disabled(store.cloud.busy)
-                } footer: {
-                    Text("Select a child to enable iCloud and invite a caregiver. To join a new log, open the invitation on this phone.")
-                }
+                CloudSettings(store: store)
 
                 Section {
                     Toggle("Three-hour stagger", isOn: Binding(
@@ -522,7 +521,6 @@ private struct ChildSettingsView: View {
             if store.child(childID) != nil {
                 Button("Edit profile", systemImage: "person.crop.circle") { sheet = .profile }
                 Button("Fever history", systemImage: "clock.arrow.circlepath") { sheet = .history }
-                CloudSettings(store: store, childID: childID)
             }
         }
         .storeErrors(store, enabled: sheet == nil)
