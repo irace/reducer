@@ -335,6 +335,7 @@ struct EntrySheet: View {
                             doseUnit = .milliliters
                             amount = display
                         }
+                        .tint(.blue)
                     }
                 } else {
                     Text(child.birthday == nil
@@ -343,6 +344,7 @@ struct EntrySheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Link("Read \(medicine.name) Drug Facts", destination: medicine.drugFacts)
+                    .tint(.blue)
             }
 
             Section {
