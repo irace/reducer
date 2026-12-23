@@ -1,15 +1,33 @@
-# Nearby sharing for Reducer
+# Sharing a child’s log through iCloud
 
-**Recommendation** — Prototype Apple’s Wi-Fi Aware pairing on two iPhones. Promise a simple handoff when both caregivers open Reducer together. Treat unattended sync as an experiment. Keep solo use local and leave servers, accounts and family rosters out of the design.
+Reducer uses opt-in CloudKit sharing. Everyone can continue using the app locally without an account in Reducer. Enabling iCloud for one child does not upload any other child. A TestFlight invitation installs the app. A separate private invitation grants access to the log.
 
-## The handoff
+## Caregiver setup
 
-1. Install through TestFlight. On the phone with the history, tap **Share nearby** and choose a child. Show exactly what will be copied, including past entries, weight and birthday. On the empty phone, tap **Join nearby** instead of creating a child.
-2. Choose the nearby phone in Apple’s picker and enter the PIN shown on the first phone. Both caregivers confirm sharing. Show the child's details only over the paired connection. Import the history and rebuild timers locally.
-3. Later, one parent logs a dose while the other is away. At handoff they both open Reducer. The phones reconnect automatically, exchange edits and show **Synced with Alex’s iPhone at 8:42 PM** after both have saved the changes. No recurring invitation or export.
-4. If the other phone is asleep or away, show **Last synced at 7:15 PM · Open Reducer on both phones to update**. Keep logging available offline. Show pending changes and a retry action. Never mark a log current simply because a peer was discovered.
+1. On the original phone, open **Settings → child’s name → Enable iCloud** and confirm the upload. This includes the name, birthday, weight, fever sessions, temperatures and doses.
+2. Choose **Invite or manage caregivers** and send the system invitation. Only invited people have access. They can edit and delete entries.
+3. After installing Reducer, open the invitation on the second phone and accept it. There is no need to create the same child manually. Make sure the latest entry appears on both phones. Repeat for each child to share.
+4. Tap the iCloud status to refresh. The timestamp records a check against iCloud. Another caregiver may still have offline edits. Confirm the last dose with them if uncertain. Review conflicts under the child in Settings.
+5. On a new device signed into the same iCloud account, choose **Settings → Restore iCloud logs**. Restore adds missing logs and refreshes linked ones. It never matches names. If the same ID already exists as a disconnected local log, restore refuses to overwrite it.
 
-Start with two phones and one shared child. Keep existing local children separate. Never match by name, silently merge histories or automatically share new children. Let either person stop sharing locally. Explain up front that each phone keeps its copy and removing access cannot recall it. Replacing a phone requires pairing again. This feature provides no cloud backup.
+The owner can manage participants or remove the log from iCloud. A participant can leave. Downloaded copies stay on the phones. Signing out or changing Apple Accounts does not erase the local file. Changes to Apple Family Sharing have no effect on access.
+
+## Developer setup and two-device check
+
+- Sign in to Xcode for the Reducer team. In Signing & Capabilities, verify Push Notifications and [iCloud with CloudKit](https://developer.apple.com/documentation/xcode/configuring-icloud-services/) on the main app. Register or select `iCloud.me.irace.reducer` for `me.irace.reducer` and refresh the automatic profile. The Live Activity extension needs no CloudKit access.
+- Use a development build and a synthetic child to create the development schema. Confirm the `FeverLog` record type has `version` (Int64, currently 1) and `snapshot` (Asset). The app fetches by record ID and needs no custom query indexes. Verify share creation too.
+- [Deploy the schema to production](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) before testing through TestFlight. Development and production data are separate. Use the same environment on both devices. Review App Review and privacy disclosures below before distribution.
+- Use different Apple Accounts. Check cold and warm invitation launches, resending a link, an existing unrelated local child, and a fresh install restoring the owner’s logs. Check that public link access is unavailable.
+- Log a temperature and dose in opposite directions. Check the dashboard, alerts and Live Activities. Test missed pushes by reopening the app. Edit offline on both devices, restart and refresh. Confirm independent additions survive once and competing edits require review. Try editing during a delete confirmation.
+- Revoke access, verify subsequent updates no longer cross devices, and confirm the local copy remains. Check switching Apple Accounts never uploads a linked log under a different account.
+
+## Implementation and limits
+
+[CloudSync](../Reducer/CloudSync.swift) stores one root record per child in a dedicated custom zone. The owner uses the private database. Caregivers use the shared database through a private CKShare. A versioned JSON asset holds one child. This keeps the schema small at the cost of transferring that child’s complete history on refresh. Display units, stagger, notifications and Live Activities stay local.
+
+[FeverStore](../Reducer/FeverStore.swift) atomically saves the editable data and last common version together in the existing protected, backup-excluded JSON file. Old files default to local-only. [LogMerge](../Reducer/CloudLog.swift) compares IDs against that version, combines independent edits and respects deletions. CloudKit change tags protect against concurrent writes. Conflicting edits require a choice between two merged histories. Two independently created active sessions require ending one before retrying. Similar doses with different IDs remain separate.
+
+Local changes trigger sync. Foregrounding, opening an entry form, tapping refresh and receiving a silent push also check for changes. Background delivery is best effort. Reopen or refresh after connectivity returns. Independent logging can produce duplicate doses. The app cannot guarantee that a timer reflects a dose still on another device.
 
 ## What comparable apps actually advertise
 
@@ -26,9 +44,11 @@ These are developer descriptions, not independent tests or evidence of a policy 
 
 The examples make CloudKit worth asking Apple about. [Guideline 5.1.3(ii)](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research) still prohibits storing personal health information in iCloud, with no explicit exception for manual entry or encryption. [Section 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing) covers TestFlight. In a [direct question about private CloudKit](https://developer.apple.com/forums/thread/838493), App Review staff recommended a consultation. They did not give a public ruling.
 
-A concrete question for App Review is “May an app that never reads HealthKit use private CloudKit and invite-only CKShare to sync a child’s manually entered name, birthday, weight, temperatures and medication doses between two consenting caregivers under 5.1.3(ii)?” A favorable answer would make CloudKit attractive for remote updates. Nearby sync can proceed independently.
+A concrete question for App Review is “May an app that never reads HealthKit use private CloudKit and invite-only CKShare to sync a child’s manually entered name, birthday, weight, temperatures and medication doses between two consenting caregivers under 5.1.3(ii)?” The current implementation explores CloudKit. App Review acceptance remains unverified.
 
-## Transport choices
+## Nearby fallback if needed
+
+The following transports remain alternatives if CloudKit proves unsuitable. None is included in the current implementation.
 
 | Option | What it gives us | Tradeoff |
 | --- | --- | --- |
@@ -51,11 +71,3 @@ Use synthetic entries on two physical iPhones with different Apple Accounts. Red
 - **First gate** — Pair once, restart both apps and reconnect without another picker using the [paired device list](https://developer.apple.com/documentation/wifiaware/wapaireddevice). Restrict the connection to the chosen peer. Verify unpairing blocks future exchange. Test on home Wi-Fi and away from any access point with Wi-Fi enabled.
 - **Usability gate** — Run ten foreground handoffs in each setting. Measure time from opening the second app to both phones acknowledging saved changes. Target under five seconds in at least nine of ten attempts per setting, and never report a false success. If discovery is unreliable, compare Bonjour before building a second transport.
 - **Background experiment** — Repeat with one phone locked for 15 minutes, then both locked, Live Activities on and off, and after a force-quit. Record missed exchanges separately. Verify foreground recovery every time. If automatic pocket sync is important, repeat with BLE and measure battery cost.
-
-## Integrating the log
-
-Keep [FeverStore](../Reducer/FeverStore.swift) as the local source of truth. Its protected, backup-excluded JSON snapshot can hold an initial prototype’s sync metadata in the same atomic write. Preserve decoding of old files. Avoid replacing one phone’s entire snapshot with the other’s.
-
-- Scope the peer association to a shared child UUID. Use the existing [child, fever and entry UUIDs](../Reducer/FeverData.swift). Save each edit with a unique operation ID, originating device sequence and base revision. Exchange missing operations in both directions. Acknowledge only after durable writes, track contiguous sequences and make replay harmless. Keep deletion markers so offline changes cannot resurrect removed entries.
-- Test interrupted transfers, concurrent additions, edit versus delete, duplicate-looking doses and competing active fevers. Preserve conflicting versions and ask caregivers to resolve them. Two different entries could describe the same dose. Never silently discard one.
-- Keep units, stagger preference, alerts and Live Activities local. Recompute timers from all relevant fever sessions after each merge. Show the last successful exchange beside medication history and at dose entry. When changes are pending or records disagree, prompt caregivers to confirm the last dose together and avoid definitive timing guidance. A successful exchange is a point in time, not a guarantee against later offline edits.

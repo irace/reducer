@@ -10,7 +10,11 @@
 		071EEFE963BBEA04491EF83D /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC2066718BCB297F7995E9D /* DashboardView.swift */; };
 		07CDAA7147871D1769D8CBE4 /* FeverData.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C307C44B80D0011C7648B1 /* FeverData.swift */; };
 		1719777DFFA6AC755955334E /* MedicationRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16F0F6D25EAC6C9C5F9B7B83 /* MedicationRulesTests.swift */; };
+		600CCE4951324E1098EB0874 /* CloudLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E051B0B2A34FD29652AF80 /* CloudLogTests.swift */; };
 		1784CCEDD1FB9C0E6750180C /* FeverStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADF5017B728CF73C561E56D /* FeverStore.swift */; };
+		3F4A47CCBE7348D2A6411B97 /* CloudSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56F31A444A3E4889B5EB6F7F /* CloudSharing.swift */; };
+		F8C4A06FEA77400A809F5B22 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0998A229BF4018B8CFBAC0 /* CloudSync.swift */; };
+		06DC3C1551EE4A7FAD5ED745 /* CloudLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63FB5A3F4D5C4BF6BF68FBC0 /* CloudLog.swift */; };
 		278D47CE34EEDE1B715B35F7 /* FeverLogRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD825E27132D96BA5F4A8EFB /* FeverLogRows.swift */; };
 		2A30251373C9011C50D9DC1B /* Forms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E8DFBC6311C707F314BDDCC /* Forms.swift */; };
 		333ED216D1E26FA5F3A49789 /* ReducerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0979C58523BCF30A291FCD6 /* ReducerApp.swift */; };
@@ -61,7 +65,11 @@
 /* Begin PBXFileReference section */
 		023B7160E9C44E0CE4937D15 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0ADF5017B728CF73C561E56D /* FeverStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeverStore.swift; sourceTree = "<group>"; };
+		56F31A444A3E4889B5EB6F7F /* CloudSharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSharing.swift; sourceTree = "<group>"; };
+		EE0998A229BF4018B8CFBAC0 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		63FB5A3F4D5C4BF6BF68FBC0 /* CloudLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudLog.swift; sourceTree = "<group>"; };
 		16F0F6D25EAC6C9C5F9B7B83 /* MedicationRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicationRulesTests.swift; sourceTree = "<group>"; };
+		98E051B0B2A34FD29652AF80 /* CloudLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudLogTests.swift; sourceTree = "<group>"; };
 		208B268F7D503F7B7CACD6A3 /* FeverActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeverActivityAttributes.swift; sourceTree = "<group>"; };
 		24FD53DA7D551112551AA374 /* Reducer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Reducer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		29AF140633BDFF8D40A427A0 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -110,6 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				16F0F6D25EAC6C9C5F9B7B83 /* MedicationRulesTests.swift */,
+				98E051B0B2A34FD29652AF80 /* CloudLogTests.swift */,
 			);
 			path = ReducerTests;
 			sourceTree = "<group>";
@@ -133,6 +142,9 @@
 				784DA2E9DA6A4D5BA9A6BB68 /* FeverHistoryView.swift */,
 				CD825E27132D96BA5F4A8EFB /* FeverLogRows.swift */,
 				0ADF5017B728CF73C561E56D /* FeverStore.swift */,
+				56F31A444A3E4889B5EB6F7F /* CloudSharing.swift */,
+				EE0998A229BF4018B8CFBAC0 /* CloudSync.swift */,
+				63FB5A3F4D5C4BF6BF68FBC0 /* CloudLog.swift */,
 				5E8DFBC6311C707F314BDDCC /* Forms.swift */,
 				C8F8939F1DBD8133348993BB /* Info.plist */,
 				D0979C58523BCF30A291FCD6 /* ReducerApp.swift */,
@@ -304,6 +316,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1719777DFFA6AC755955334E /* MedicationRulesTests.swift in Sources */,
+				600CCE4951324E1098EB0874 /* CloudLogTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -317,6 +330,9 @@
 				5819F8A103FE46B3A9D67C51 /* FeverHistoryView.swift in Sources */,
 				278D47CE34EEDE1B715B35F7 /* FeverLogRows.swift in Sources */,
 				1784CCEDD1FB9C0E6750180C /* FeverStore.swift in Sources */,
+				3F4A47CCBE7348D2A6411B97 /* CloudSharing.swift in Sources */,
+				F8C4A06FEA77400A809F5B22 /* CloudSync.swift in Sources */,
+				06DC3C1551EE4A7FAD5ED745 /* CloudLog.swift in Sources */,
 				2A30251373C9011C50D9DC1B /* Forms.swift in Sources */,
 				333ED216D1E26FA5F3A49789 /* ReducerApp.swift in Sources */,
 				B140E329E6D0BCD2BE1B55C2 /* SystemTimers.swift in Sources */,
@@ -382,6 +398,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Reducer/Reducer.entitlements;
 				INFOPLIST_FILE = Reducer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Reducer;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -402,6 +419,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Reducer/Reducer.entitlements;
 				INFOPLIST_FILE = Reducer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Reducer;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;

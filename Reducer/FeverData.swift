@@ -225,6 +225,7 @@ struct Child: Codable, Identifiable, Equatable {
 
 struct ReducerData: Codable, Equatable {
     var children: [Child] = []
+    var cloudLogs: [UUID: CloudLog] = [:]
     var temperatureUnit: TemperatureUnit =
         Locale.current.measurementSystem == .us ? .fahrenheit : .celsius
     var notifications = false
@@ -235,6 +236,7 @@ struct ReducerData: Codable, Equatable {
 extension ReducerData {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        cloudLogs = try values.decodeIfPresent([UUID: CloudLog].self, forKey: .cloudLogs) ?? [:]
         children = try values.decode([Child].self, forKey: .children)
         temperatureUnit = try values.decode(TemperatureUnit.self, forKey: .temperatureUnit)
         notifications = try values.decode(Bool.self, forKey: .notifications)

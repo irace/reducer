@@ -28,12 +28,12 @@ struct ProfileSheet: View {
     @State private var unit: WeightUnit
 
     let store: FeverStore
-    let child: Child?
+    @State private var child: Child?
     let onSave: (Child.ID) -> Void
 
     init(store: FeverStore, child: Child?, onSave: @escaping (Child.ID) -> Void) {
         self.store = store
-        self.child = child
+        _child = State(initialValue: child)
         self.onSave = onSave
         _name = State(initialValue: child?.name ?? "")
         _birthday = State(initialValue: child?.birthday?.date ?? .now)
@@ -93,6 +93,11 @@ struct ProfileSheet: View {
         let birthDate = hasBirthday ? Birthday(birthday) : nil
         let weight = Weight(value: value, unit: unit)
         if let child {
+            guard let current = store.child(child.id), current.name == child.name,
+                  current.weight == child.weight, current.birthday == child.birthday else {
+                store.errorMessage = "This profile changed while you were editing. Close and reopen it."
+                return
+            }
             if store.updateChild(child.id, {
                 $0.name = cleanName
                 $0.birthday = birthDate
@@ -179,6 +184,13 @@ struct EntrySheet: View {
                     Section {
                         Label(child.name, systemImage: "person.crop.circle")
                     }
+                    if context.kind == .medicine, store.data.cloudLogs[child.id] != nil {
+                        Section {
+                            CloudStatus(store: store, child: child)
+                            Text("Another phone may have unsynced doses. Confirm the last dose with the other caregiver.")
+                                .font(.footnote)
+                        }
+                    }
                     if context.kind == .temperature {
                         temperatureFields
                     } else {
@@ -199,6 +211,9 @@ struct EntrySheet: View {
                     Button("Done") { editingNumber = false }
                 }
             }
+        }
+        .task {
+            if store.data.cloudLogs[context.childID] != nil { await store.cloud.refresh(store) }
         }
         .defaultFocus($editingNumber, context.kind == .temperature)
         .confirmationDialog(
@@ -360,6 +375,10 @@ struct EntrySheet: View {
     }
 
     private func save(_ entry: FeverEntry) {
+        if let original = context.entry, fever?.entries.first(where: { $0.id == original.id }) != original {
+            store.errorMessage = "This entry changed while you were editing. Close and reopen it."
+            return
+        }
         let preference = context.kind == .temperature && context.entry == nil ? unit : nil
         if store.saveEntry(entry, in: context.feverID, of: context.childID, temperatureUnit: preference) {
             dismiss()
@@ -388,6 +407,15 @@ struct SettingsSheet: View {
                         }
                     }
                     Button("Add a child", systemImage: "person.badge.plus") { addingChild = true }
+                }
+
+                Section {
+                    Button("Restore iCloud logs", systemImage: "icloud.and.arrow.down") {
+                        Task { await store.cloud.restore(store) }
+                    }
+                    .disabled(store.cloud.busy)
+                } footer: {
+                    Text("Select a child to enable iCloud and invite a caregiver. To join a new log, open the invitation on this phone.")
                 }
 
                 Section {
@@ -494,8 +522,10 @@ private struct ChildSettingsView: View {
             if store.child(childID) != nil {
                 Button("Edit profile", systemImage: "person.crop.circle") { sheet = .profile }
                 Button("Fever history", systemImage: "clock.arrow.circlepath") { sheet = .history }
+                CloudSettings(store: store, childID: childID)
             }
         }
+        .storeErrors(store, enabled: sheet == nil)
         .navigationTitle(store.child(childID)?.name ?? "Child")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sheet) { page in

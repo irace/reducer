@@ -206,12 +206,16 @@ struct FeverDetailView: View {
             presenting: entryToDelete
         ) { entry in
             Button("Delete entry", role: .destructive) {
-                store.updateFever(feverID, of: childID) { fever in fever.entries.removeAll { $0.id == entry.id } }
+                store.deleteEntry(entry, in: feverID, of: childID)
             }
         } message: { _ in
             Text("Deleting a medicine entry also recalculates its timers.")
         }
         .confirmFeverRemoval($feverToDelete) { removal in
+            guard fever == removal.original else {
+                store.errorMessage = "This fever changed. Review the log before deleting."
+                return
+            }
             if store.deleteFever(removal.feverID, of: removal.childID) { dismiss() }
         }
         .storeErrors(store, enabled: editContext == nil && !editingTimes)
@@ -300,12 +304,12 @@ struct FeverTimesSheet: View {
 
     let store: FeverStore
     let childID: Child.ID
-    let fever: Fever
+    @State private var fever: Fever
 
     init(store: FeverStore, childID: Child.ID, fever: Fever) {
         self.store = store
         self.childID = childID
-        self.fever = fever
+        _fever = State(initialValue: fever)
         _start = State(initialValue: fever.startedAt)
         _end = State(initialValue: fever.endedAt ?? .now)
     }
@@ -335,6 +339,11 @@ struct FeverTimesSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard let current = store.child(childID)?.fevers.first(where: { $0.id == fever.id }),
+                              current.startedAt == fever.startedAt, current.endedAt == fever.endedAt else {
+                            store.errorMessage = "This fever changed while you were editing. Close and reopen it."
+                            return
+                        }
                         let finish = fever.endedAt == nil ? nil : end
                         if store.updateFeverTimes(fever.id, of: childID, startedAt: start, endedAt: finish) {
                             dismiss()
@@ -349,12 +358,13 @@ struct FeverTimesSheet: View {
 }
 
 struct FeverRemoval {
-    let feverID: Fever.ID
+    let original: Fever
+    var feverID: Fever.ID { original.id }
     let childID: Child.ID
     let hasDoses: Bool
 
     init(_ fever: Fever, childID: Child.ID) {
-        self.feverID = fever.id
+        self.original = fever
         self.childID = childID
         hasDoses = fever.entries.contains { if case .dose = $0.details { true } else { false } }
     }

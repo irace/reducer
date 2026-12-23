@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class FeverStore {
+    let cloud = CloudSync()
     private(set) var data = ReducerData()
     private(set) var loadFailed = false
     var errorMessage: String?
@@ -45,7 +46,11 @@ final class FeverStore {
             try JSONEncoder().encode(updated).write(
                 to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
             )
+            let needsUpload = updated.cloudLogs == data.cloudLogs && updated.children.contains { child in
+                updated.cloudLogs[child.id] != nil && self.child(child.id) != child
+            }
             data = updated
+            if needsUpload { Task { await cloud.refresh(self) } }
             return true
         } catch {
             errorMessage = "Your change could not be saved. Try again before closing this screen."
@@ -98,6 +103,15 @@ final class FeverStore {
             fever.startedAt = startedAt
             fever.endedAt = endedAt
         }
+    }
+
+    func deleteEntry(_ entry: FeverEntry, in feverID: UUID, of childID: UUID) {
+        guard let fever = child(childID)?.fevers.first(where: { $0.id == feverID }),
+              fever.entries.contains(entry) else {
+            errorMessage = "This entry changed. Review the log before deleting."
+            return
+        }
+        updateFever(feverID, of: childID) { $0.entries.removeAll { $0.id == entry.id } }
     }
 
     func saveEntry(

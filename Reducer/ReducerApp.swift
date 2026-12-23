@@ -1,3 +1,4 @@
+import CloudKit
 import Observation
 import SwiftUI
 import UIKit
@@ -40,6 +41,23 @@ final class AppRoutes {
 
 @MainActor
 final class ReducerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    static let store = FeverStore()
+    static let timers = SystemTimers()
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor in
+            let before = Self.store.data.children
+            await Self.store.cloud.refresh(Self.store)
+            if before != Self.store.data.children {
+                Self.timers.synchronize(Self.store.data)
+                completionHandler(.newData)
+            } else {
+                completionHandler(Self.store.cloud.issues.isEmpty ? .noData : .failed)
+            }
+        }
+    }
+
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
@@ -74,9 +92,19 @@ final class ReducerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
 @MainActor
 final class ReducerSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let metadata = options.cloudKitShareMetadata { accept(metadata) }
         if let item = options.shortcutItem {
             _ = AppRoutes.shared.shortcut(item)
         }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith metadata: CKShare.Metadata) {
+        accept(metadata)
+    }
+
+    private func accept(_ metadata: CKShare.Metadata) {
+        let store = ReducerAppDelegate.store
+        Task { await store.cloud.restore(store, invitation: metadata) }
     }
 
     func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem) async -> Bool {
@@ -87,8 +115,8 @@ final class ReducerSceneDelegate: NSObject, UIWindowSceneDelegate {
 @main
 struct ReducerApp: App {
     @UIApplicationDelegateAdaptor(ReducerAppDelegate.self) private var appDelegate
-    @State private var store = FeverStore()
-    @State private var timers = SystemTimers()
+    private let store = ReducerAppDelegate.store
+    private let timers = ReducerAppDelegate.timers
 
     var body: some Scene {
         WindowGroup {

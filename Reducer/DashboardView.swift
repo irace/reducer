@@ -63,6 +63,10 @@ struct DashboardView: View {
                 }
                 .feverListRow()
             } else if let selected {
+                if store.data.cloudLogs[selected.id] != nil {
+                    CloudStatus(store: store, child: selected)
+                        .feverListRow()
+                }
                 childDashboard(selected)
             } else {
                 welcome.feverListRow()
@@ -103,8 +107,8 @@ struct DashboardView: View {
             presenting: entryToDelete
         ) { context in
             Button("Delete entry", role: .destructive) {
-                store.updateFever(context.feverID, of: context.childID) { fever in
-                    fever.entries.removeAll { $0.id == context.entry?.id }
+                if let entry = context.entry {
+                    store.deleteEntry(entry, in: context.feverID, of: context.childID)
                 }
             }
         } message: { _ in
@@ -124,6 +128,10 @@ struct DashboardView: View {
         }
         .onChange(of: store.data, initial: true) { _, data in
             if !store.loadFailed { timers.synchronize(data) }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await store.cloud.refresh(store)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, !store.loadFailed { timers.synchronize(store.data) }
