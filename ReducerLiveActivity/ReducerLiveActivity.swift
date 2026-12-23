@@ -6,63 +6,66 @@ import WidgetKit
 struct ReducerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FeverActivityAttributes.self) { context in
-            LockScreenFeverView(
-                childName: context.attributes.childName,
-                timers: context.state.timers,
-                isStale: context.isStale
-            )
-            .activityBackgroundTint(ReducerColors.canvas)
+            let timers = context.state.runningTimers(at: .now, isStale: context.isStale)
+            Group {
+                if !timers.isEmpty {
+                    LockScreenFeverView(childName: context.attributes.childName, timers: timers)
+                }
+            }
+            .activityBackgroundTint(timers.isEmpty ? .clear : ReducerColors.canvas)
             .activitySystemActionForegroundColor(ReducerColors.ink)
             .widgetURL(FeverActivityAttributes.childURL(context.attributes.childID))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let timers = context.state.runningTimers(at: .now, isStale: context.isStale)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text("Fever in progress")
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
+                    if !timers.isEmpty {
+                        Text("Fever in progress")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.attributes.childName)
-                        .font(.caption)
-                        .foregroundStyle(ReducerColors.muted)
-                        .lineLimit(1)
+                    if !timers.isEmpty {
+                        Text(context.attributes.childName)
+                            .font(.caption)
+                            .foregroundStyle(ReducerColors.muted)
+                            .lineLimit(1)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.isStale {
-                        Text("Intervals elapsed").font(.subheadline)
-                    } else {
-                        LiveTimerGroup(timers: context.state.timers)
+                    if !timers.isEmpty {
+                        LiveTimerGroup(timers: timers)
                     }
                 }
             } compactLeading: {
-                Image(systemName: "thermometer.medium")
-                    .foregroundStyle(ReducerColors.ink)
-                    .accessibilityLabel("Fever in progress")
+                if !timers.isEmpty {
+                    Image(systemName: "thermometer.medium")
+                        .foregroundStyle(ReducerColors.ink)
+                        .accessibilityLabel("Fever in progress")
+                }
             } compactTrailing: {
-                if let timer = featuredTimer(context.state) {
+                if let timer = timers.first(where: { $0.medicineName == context.state.activeMedicineName })
+                    ?? timers.max(by: { $0.end < $1.end }) {
                     LiveCountdown(timer: timer)
                         .font(.caption2.weight(.semibold))
                         .frame(width: 45, alignment: .trailing)
                 }
             } minimal: {
-                Image(systemName: "timer")
-                    .foregroundStyle(ReducerColors.ink)
-                    .accessibilityLabel("Fever in progress")
+                if !timers.isEmpty {
+                    Image(systemName: "timer")
+                        .foregroundStyle(ReducerColors.ink)
+                        .accessibilityLabel("Fever in progress")
+                }
             }
             .widgetURL(FeverActivityAttributes.childURL(context.attributes.childID))
         }
-    }
-
-    private func featuredTimer(_ state: FeverActivityAttributes.ContentState) -> FeverActivityAttributes.Timer? {
-        state.timers.first { $0.medicineName == state.activeMedicineName }
-            ?? state.timers.max { $0.end < $1.end }
     }
 }
 
 private struct LockScreenFeverView: View {
     let childName: String
     let timers: [FeverActivityAttributes.Timer]
-    let isStale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -81,17 +84,11 @@ private struct LockScreenFeverView: View {
             .font(.subheadline)
             .accessibilityElement(children: .combine)
 
-            if isStale {
-                Text("Intervals elapsed")
-                    .font(.subheadline)
-                    .foregroundStyle(ReducerColors.muted)
-            } else {
-                Rectangle()
-                    .fill(ReducerColors.line)
-                    .frame(height: 1)
-                    .accessibilityHidden(true)
-                LiveTimerGroup(timers: timers)
-            }
+            Rectangle()
+                .fill(ReducerColors.line)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+            LiveTimerGroup(timers: timers)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

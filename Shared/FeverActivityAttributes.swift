@@ -12,6 +12,12 @@ struct FeverActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var timers: [Timer]
         var activeMedicineName: String?
+
+        var deadline: Date? { timers.map(\.end).max() }
+
+        func runningTimers(at now: Date, isStale: Bool) -> [Timer] {
+            isStale ? [] : timers.filter { $0.end > now }
+        }
     }
 
     var childID: UUID

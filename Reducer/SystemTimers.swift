@@ -11,6 +11,7 @@ final class SystemTimers {
 
     @ObservationIgnored private let center = UNUserNotificationCenter.current()
     @ObservationIgnored private var pending: ReducerData?
+    @ObservationIgnored private var dismissals: [Task<Void, Never>] = []
     @ObservationIgnored private var syncing = false
 
     func requestAlerts() async -> Bool {
@@ -31,6 +32,8 @@ final class SystemTimers {
     }
 
     func synchronize(_ data: ReducerData) {
+        dismissals.forEach { $0.cancel() }
+        dismissals.removeAll()
         pending = data
         guard !syncing else { return }
         syncing = true
@@ -123,6 +126,7 @@ final class SystemTimers {
     }
 
     private func reconcileActivities(_ plan: [ChildTimers]) async {
+        guard pending == nil else { return }
         let desired = activitiesAllowed ? plan : []
         var existing: [UUID: Activity<FeverActivityAttributes>] = [:]
         for activity in Activity<FeverActivityAttributes>.activities {
@@ -137,25 +141,47 @@ final class SystemTimers {
 
         activityFailed = false
         for item in desired {
-            guard let deadline = item.timers.map(\.end).max(), deadline > .now else { continue }
-            let content = ActivityContent(
-                state: FeverActivityAttributes.ContentState(timers: item.timers, activeMedicineName: item.activeMedicineName),
-                staleDate: deadline
+            let state = FeverActivityAttributes.ContentState(
+                timers: item.timers, activeMedicineName: item.activeMedicineName
             )
-            if let activity = existing[item.child.id] {
-                if activity.content.state != content.state {
-                    await activity.update(content)
+            let current = existing[item.child.id]
+            guard let deadline = state.deadline, deadline > .now else {
+                await current?.end(nil, dismissalPolicy: .immediate)
+                continue
+            }
+            let content = ActivityContent(state: state, staleDate: deadline)
+            let activity: Activity<FeverActivityAttributes>
+            if let current {
+                activity = current
+                if current.content.state != state {
+                    await current.update(content)
                 }
             } else {
                 do {
-                    _ = try Activity.request(
+                    activity = try Activity.request(
                         attributes: FeverActivityAttributes(childID: item.child.id, childName: item.child.name),
                         content: content, pushType: nil
                     )
                 } catch {
                     activityFailed = true
+                    continue
                 }
             }
+
+            // A stale date refreshes the widget, but only end removes the activity.
+            guard pending == nil else { return }
+            dismissals.append(Task { [id = activity.id] in
+                while deadline > .now {
+                    try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                }
+                guard !Task.isCancelled else { return }
+                for live in Activity<FeverActivityAttributes>.activities where live.id == id {
+                    if live.content.state.deadline == deadline {
+                        await live.end(nil, dismissalPolicy: .immediate)
+                    }
+                }
+            })
         }
     }
 }

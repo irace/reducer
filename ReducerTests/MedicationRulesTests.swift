@@ -317,3 +317,20 @@ struct FeverHistoryTests {
         #expect(history == [jan1: [recent], previousYear: [spanning, older]])
     }
 }
+
+struct LiveActivityTests {
+    @Test func staysVisibleUntilLastTimerEnds() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = FeverActivityAttributes.Timer(
+            medicineName: "Tylenol", isMotrin: false, start: start, end: start.addingTimeInterval(60)
+        )
+        let last = FeverActivityAttributes.Timer(
+            medicineName: "Motrin", isMotrin: true, start: start, end: start.addingTimeInterval(120)
+        )
+        let state = FeverActivityAttributes.ContentState(timers: [last, first], activeMedicineName: first.medicineName)
+        #expect(state.deadline == last.end)
+        #expect(state.runningTimers(at: first.end, isStale: false) == [last])
+        #expect(state.runningTimers(at: last.end, isStale: false).isEmpty)
+        #expect(state.runningTimers(at: start, isStale: true).isEmpty)
+    }
+}
