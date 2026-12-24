@@ -110,6 +110,14 @@ struct FeverDetailView: View {
                 let birthday = store.child(childID)?.birthday
                 FeverSummaryCard(fever: fever, unit: store.data.temperatureUnit)
                     .feverListRow(top: 18, bottom: 18)
+                if fever.endedAt != nil, store.child(childID)?.activeFever == nil {
+                    Button("Resume fever", systemImage: "play.fill") {
+                        if store.resumeFever(feverID, of: childID) { dismiss() }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .feverListRow(bottom: 18)
+                }
                 TemperatureCard(entries: fever.entries, unit: store.data.temperatureUnit, birthday: birthday)
                     .feverListRow(bottom: 18)
                 Text("Log")

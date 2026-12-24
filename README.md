@@ -20,7 +20,7 @@ When you take over from another caregiver, three questions come up fast. How hig
 2. **Tap “Start a fever.”** Log a temperature in °F or °C, how you took it and when. The dashboard shows the latest reading and a trend line. Ear readings can also show an age-based range.
 3. **Record medicine given.** Choose Tylenol (acetaminophen) or Motrin (ibuprofen). Add the amount in mL or mg if known. For supported ages and weights, you can check the U.S. label amount after confirming the bottle matches the displayed product and strength.
 4. **Review the timeline.** Add a missed entry with its original time, correct a reading or delete a duplicate. Reducer recalculates the timers when the dose history changes.
-5. **Tap “End” to save the session.** Alerts for that session stop. Browse past fevers by year to see the duration, peak temperature and full log. Recent doses still count toward timers in a new session.
+5. **Tap “End” to save the session.** Alerts stop and the fever ends at the latest dose or temperature reading. An empty log ends at its start time. To continue the same log, open it in fever history and tap “Resume fever” when that child has no active fever. Recent doses still count toward timers in a new session.
 
 ### Reading the timers
 

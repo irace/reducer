@@ -214,6 +214,49 @@ struct StaggerSettingsTests {
 
 @MainActor
 struct FeverStoreTests {
+    @Test func endAndResumeKeepTheSameLog() throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "log.json")
+        let store = FeverStore(file: file)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let dose = FeverEntry(time: start.addingTimeInterval(600), details: .dose(medicine: .ibuprofen, amount: nil))
+        let reading = FeverEntry(time: start.addingTimeInterval(300), details: .temperature(celsius: 39, method: .oral))
+        let fever = Fever(startedAt: start, entries: [dose, reading])
+        let older = Fever(startedAt: start.addingTimeInterval(-3600), endedAt: start)
+        let child = Child(name: "A", weight: Weight(value: 35, unit: .pounds), fevers: [older, fever])
+        #expect(store.save { $0.children = [child] })
+        #expect(!store.resumeFever(older.id, of: child.id))
+        #expect(!store.endFever(older.id, of: child.id))
+        #expect(store.endFever(fever.id, of: child.id))
+        #expect(store.child(child.id)?.fevers.last?.endedAt == dose.time)
+        #expect(store.resumeFever(fever.id, of: child.id))
+        let reopened = FeverStore(file: file)
+        #expect(reopened.child(child.id) == child)
+        let latest = FeverEntry(time: start.addingTimeInterval(900), details: reading.details)
+        #expect(reopened.saveEntry(latest, in: fever.id, of: child.id))
+        #expect(reopened.endFever(fever.id, of: child.id))
+        #expect(reopened.child(child.id)?.fevers.last?.endedAt == latest.time)
+    }
+
+    @Test func endingEmptyOrEntirelyBackdatedLogKeepsTimesInOrder() {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = FeverStore(file: root.appending(path: "log.json"))
+        let fever = Fever()
+        let child = Child(name: "A", weight: Weight(value: 35, unit: .pounds), fevers: [fever])
+        #expect(store.save { $0.children = [child] })
+        #expect(store.endFever(fever.id, of: child.id))
+        #expect(store.child(child.id)?.fevers.first?.endedAt == fever.startedAt)
+        #expect(store.resumeFever(fever.id, of: child.id))
+        let earlier = fever.startedAt.addingTimeInterval(-3600)
+        let reading = FeverEntry(time: earlier, details: .temperature(celsius: 38, method: .ear))
+        #expect(store.saveEntry(reading, in: fever.id, of: child.id))
+        #expect(store.endFever(fever.id, of: child.id))
+        #expect(store.child(child.id)?.fevers.first?.startedAt == earlier)
+        #expect(store.child(child.id)?.fevers.first?.endedAt == earlier)
+    }
+
     @Test func persistsConcurrentFeversAndPreservesAnUnreadableFile() throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

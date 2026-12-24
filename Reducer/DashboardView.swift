@@ -94,12 +94,10 @@ struct DashboardView: View {
             presenting: endingFever
         ) { request in
             Button("End") {
-                if store.child(request.childID)?.activeFever?.id == request.feverID {
-                    store.updateFever(request.feverID, of: request.childID) { $0.endedAt = .now }
-                }
+                store.endFever(request.feverID, of: request.childID)
             }
         } message: { _ in
-            Text("Reducer saves the history and stops alerts for this session.")
+            Text("Alerts will stop. The end time will match the last log entry, or the start time if the log is empty.")
         }
         .confirmationDialog(
             "Delete this entry?",

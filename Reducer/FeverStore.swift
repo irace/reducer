@@ -75,6 +75,25 @@ final class FeverStore {
         return updateChild(childID) { update(&$0.fevers[index]) }
     }
 
+    @discardableResult
+    func endFever(_ feverID: Fever.ID, of childID: Child.ID) -> Bool {
+        guard child(childID)?.activeFever?.id == feverID else { return false }
+        return updateFever(feverID, of: childID) { fever in
+            let end = fever.entries.map(\.time).max() ?? fever.startedAt
+            // Every entry may have been backdated to before the session was created.
+            fever.startedAt = min(fever.startedAt, end)
+            fever.endedAt = end
+        }
+    }
+
+    func resumeFever(_ feverID: Fever.ID, of childID: Child.ID) -> Bool {
+        guard let child = child(childID), child.activeFever == nil else {
+            errorMessage = "End the current fever before resuming another one."
+            return false
+        }
+        return updateFever(feverID, of: childID) { $0.endedAt = nil }
+    }
+
     func deleteFever(_ feverID: Fever.ID, of childID: Child.ID) -> Bool {
         updateChild(childID) { $0.fevers.removeAll { $0.id == feverID } }
     }
